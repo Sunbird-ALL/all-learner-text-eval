@@ -22,14 +22,16 @@ from fastapi.responses import JSONResponse
 
 # pydantic v2 error type -> (v1 msg, v1 type). Covers every field type the request
 # models use (str, bool) plus the body-level "not an object" case.
+_BOOL_ERROR = ("value could not be parsed to a boolean", "type_error.bool")
+_DICT_ERROR = ("value is not a valid dict", "type_error.dict")
 _V1_ERRORS = {
     "missing": ("field required", "value_error.missing"),
     "string_type": ("str type expected", "type_error.str"),
-    "bool_type": ("value could not be parsed to a boolean", "type_error.bool"),
-    "bool_parsing": ("value could not be parsed to a boolean", "type_error.bool"),
-    "model_attributes_type": ("value is not a valid dict", "type_error.dict"),
-    "model_type": ("value is not a valid dict", "type_error.dict"),
-    "dict_type": ("value is not a valid dict", "type_error.dict"),
+    "bool_type": _BOOL_ERROR,
+    "bool_parsing": _BOOL_ERROR,
+    "model_attributes_type": _DICT_ERROR,
+    "model_type": _DICT_ERROR,
+    "dict_type": _DICT_ERROR,
 }
 
 _NONE_NOT_ALLOWED = ("none is not an allowed value", "type_error.none.not_allowed")
@@ -59,7 +61,8 @@ def to_v1_error(err: dict) -> dict:
     return {"loc": loc, "msg": msg, "type": typ}
 
 
-async def _validation_exception_handler(request: Request, exc: RequestValidationError):
+def _validation_exception_handler(request: Request, exc: RequestValidationError):
+    # Plain function: nothing to await. Starlette accepts sync exception handlers.
     detail = [to_v1_error(e) for e in exc.errors()]
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(detail)})
 
