@@ -1,26 +1,62 @@
-from pydantic import BaseModel,Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 from typing import List, Optional, Dict 
 
-class TextData(BaseModel):
+
+_STR_TYPES = (str, Optional[str])
+
+
+class CompatModel(BaseModel):
+    """Base for all request/response models.
+
+    pydantic v1 (used before the security upgrade) silently converted numbers to
+    strings for `str` fields (e.g. {"text": 123} -> "123"). pydantic v2 rejects that
+    with 422. Keep the old behaviour so existing callers are not affected.
+    """
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _list_body_to_dict(cls, data):
+        # pydantic v1 tried dict(value) when the body was not an object, so a JSON
+        # list of [key, value] pairs (or [] -> {} -> "field required") was accepted.
+        # pydantic v2 rejects any non-object body. Keep the v1 behaviour.
+        if isinstance(data, list):
+            try:
+                return dict(data)
+            except (TypeError, ValueError):
+                return data
+        return data
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _bool_to_str(cls, value, info: ValidationInfo):
+        # pydantic v1 turned JSON true/false into "True"/"False" for `str` fields
+        # (bool is a number in Python). coerce_numbers_to_str does not cover bool,
+        # so do it here, only for fields typed `str` / `Optional[str]`.
+        if isinstance(value, bool) and cls.model_fields[info.field_name].annotation in _STR_TYPES:
+            return str(value)
+        return value
+
+class TextData(CompatModel):
     reference: str = Field(..., example="frog jumps", description="The reference text to compare against.")
     hypothesis: Optional[str] = Field(None, example="dog jumps", description="The hypothesis text to be compared.")
     language: str = Field(..., example="en", description="The language of the text.")
     base64_string: Optional[str] = Field(None, example="", description="Base64-encoded WAV audio.")
 
-class audioData(BaseModel):
+class audioData(CompatModel):
     base64_string: str = Field(..., example="UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAABCxAgAEABAAZGF0YUAA", description="Base64 encoded audio string.")
     enablePauseCount: bool = Field(..., example=True, description="Flag to enable pause count detection.")
     enableDenoiser: bool = Field(..., example=True, description="Flag to enable audio denoising.")
     enable_prosody_fluency: bool = Field(False,example=True,description="If True, run pitch, intensity, expression, and smoothness classification.")
     contentType: str = Field(..., example="Word", description="The type of content in the audio.")
 
-class PhonemesRequest(BaseModel):
+class PhonemesRequest(CompatModel):
     text: str = Field(..., example="dog jumps", description="The text to convert into phonemes.")
 
-class PhonemesResponse(BaseModel):
+class PhonemesResponse(CompatModel):
     phonemes: List[str] = Field(..., example=["d", "ɔ", "g", "ʤ", "ə", "m", "p", "s"], description="List of phonemes extracted from the text.")
 
-class ErrorArraysResponse(BaseModel):
+class ErrorArraysResponse(CompatModel):
     wer: float = Field(..., example=0.5, description="Word Error Rate.")
     cer: float = Field(..., example=0.2, description="Character Error Rate.")
     insertion: List[str] = Field(..., example=[], description="List of insertions.")
@@ -37,7 +73,7 @@ class ErrorArraysResponse(BaseModel):
     words_per_minute: Optional[float] = Field(None, example=120, description="Estimated Words Per Minute")
     rate_classification: Optional[str] = Field(None, example="Natural", description="Rate classification based on estimated WPM only.")
 
-class AudioProcessingResponse(BaseModel):
+class AudioProcessingResponse(CompatModel):
     denoised_audio_base64: str = Field(..., example="UkiGRV////wqgwbwrbw////AAAA", description="Base64 encoded denoised audio.")
     pause_count: Optional[int] = Field(..., example=2, description="Count of pauses detected.")
     avg_pause: Optional[float] = Field(None, example=0.7, description="Average pause duration in seconds.")
@@ -50,9 +86,9 @@ class AudioProcessingResponse(BaseModel):
     intensity_std: Optional[float] = Field(None, example=8, description="Standard deviation of intensity.")
     expression_classification: Optional[str] = Field(None, description="Expression classification result.")
 
-class ReadingComplexityRequest(BaseModel):
+class ReadingComplexityRequest(CompatModel):
     text: str = Field(..., example="ಸಾಮರ್ಥ್ಯ", description="The text to analyze for reading complexity.")
     language: str = Field(..., example="kn", description="The language code (kn, te, hi, ne).")
 
-class ReadingComplexityResponse(BaseModel):
+class ReadingComplexityResponse(CompatModel):
     total_score: float = Field(..., example=5.2, description="Total complexity score for the text.")

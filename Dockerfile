@@ -1,60 +1,38 @@
-# Use the official Python image as the base image
-FROM python:3.10-slim-buster
+# Python 3.12 on Debian 13 (trixie). The previous base (python:3.10-slim-buster)
+# is Debian 10, which is end of life and blocked the security upgrades.
+FROM python:3.12-slim-trixie
 
-# Install dependencies for building Python packages and FFmpeg
-RUN apt-get update && \
-    apt-get install -y \
-    build-essential \
-    gcc \
-    libssl-dev \
-    libffi-dev \
-    python3-dev \
-    autoconf \
-    automake \
-    cmake \
-    git-core \
-    libass-dev \
-    libfreetype6-dev \
-    libsdl2-dev \
-    libtool \
-    libva-dev \
-    libvdpau-dev \
-    libvorbis-dev \
-    libxcb1-dev \
-    libxcb-shm0-dev \
-    libxcb-xfixes0-dev \
-    pkg-config \
-    texinfo \
-    wget \
-    zlib1g-dev \
-    nasm \
-    yasm && \
-    rm -rf /var/lib/apt/lists/*
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Set the working directory in the container
+# FFmpeg from the Debian archive (signed packages, includes the arnndn filter used
+# for denoising). Replaces the unverified static download and the unused build toolchain.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
-# Install FFmpeg
-# Install dependencies and the latest FFmpeg
-RUN apt-get update && \
-    apt-get install -y wget xz-utils && \
-    wget -O /tmp/ffmpeg-release-amd64-static.tar.xz https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz && \
-    tar -xf /tmp/ffmpeg-release-amd64-static.tar.xz -C /tmp && \
-    mv /tmp/ffmpeg-*-static/ffmpeg /usr/local/bin/ && \
-    mv /tmp/ffmpeg-*-static/ffprobe /usr/local/bin/ && \
-    rm -rf /tmp/ffmpeg-*-static /var/lib/apt/lists/*
-
-# Copy the requirements file and install dependencies
+# All dependencies install from prebuilt wheels: no compilers needed.
 COPY requirements.txt .
-
-# Install app dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy all the files to the container
-COPY . .
+# Application code only (see .dockerignore)
+COPY app.py configs.py metrics.py routes.py schemas.py utils.py validation_compat.py ./
+COPY audio_model ./audio_model
+COPY config ./config
 
-# Expose the port that the app runs on
-EXPOSE $PORT
+# Run as an unprivileged user
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+USER app
 
-# Command to run the Flask application
-CMD ["python", "app.py", "--host", "0.0.0.0"]
+# app.py listens on 5001
+EXPOSE 5001
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5001/ping', timeout=4).status == 200 else 1)"
+
+CMD ["python", "app.py"]

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from fastapi import FastAPI
 from routes import router
 from metrics import setup_metrics
+import validation_compat
 
 
 class JsonFormatter(logging.Formatter):
@@ -34,6 +35,7 @@ app = FastAPI(
 START_TIME = time.time()
 
 app.include_router(router)
+validation_compat.install(app)  # keep pre-upgrade (pydantic v1) 422 error format
 setup_metrics(app)
 
 # Health check endpoint

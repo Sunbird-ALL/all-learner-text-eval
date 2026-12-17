@@ -1,0 +1,12 @@
+.git
+.github
+.cursor
+.env
+.env.*
+.venv
+venv
+__pycache__
+*.pyc
+*.code-workspace
+*.md
+*.log
